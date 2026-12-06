@@ -24,6 +24,7 @@ const fields = {
     { name: 'Jon Ossoff' },
     { name: 'Alexandria Ocasio-Cortez' },
     { name: 'Gavin Newsom' },
+    { name: 'Pete Buttigieg' },
   ],
   REP: [
     { name: 'JD Vance' },
@@ -42,7 +43,27 @@ const reset = get('reset');
 const paths = new Map();
 let phase = 'primary';
 let selected = races.find(race => race.name === 'Arizona');
-let swing = 0;
+let countTimer;
+let countTick = 0;
+const countLength = 28;
+const pollForm = get('poll-form');
+const pollInput = get('poll-input');
+
+const closingWaves = [
+  ['Indiana', 'Kentucky', 'Georgia', 'South Carolina', 'Vermont', 'Virginia'],
+  ['Ohio', 'North Carolina', 'West Virginia', 'Florida', 'Pennsylvania', 'Michigan'],
+  ['Alabama', 'Connecticut', 'Delaware', 'District of Columbia', 'Illinois', 'Maine',
+    'Maryland', 'Massachusetts', 'Mississippi', 'Missouri', 'New Hampshire', 'New Jersey',
+    'Oklahoma', 'Rhode Island', 'Tennessee', 'Arkansas'],
+  ['Arizona', 'Colorado', 'Iowa', 'Kansas', 'Louisiana', 'Minnesota', 'Nebraska',
+    'New Mexico', 'New York', 'North Dakota', 'South Dakota', 'Texas', 'Wisconsin', 'Wyoming'],
+  ['Montana', 'Nevada', 'Utah'],
+  ['California', 'Idaho', 'Oregon', 'Washington'],
+  ['Alaska', 'Hawaii'],
+];
+const waveByState = new Map(closingWaves.flatMap((states, index) =>
+  states.map(state => [state, index])));
+const clampShare = share => Math.min(99, Math.max(1, share));
 
 function variation(scale) {
   return (Math.random() + Math.random() - 1) * scale;
@@ -69,23 +90,64 @@ function runPrimaries() {
       ...candidate, party, share: 100 * totals[index] / 538,
     })).sort((a, b) => b.share - a.share);
   }
+  for (const race of races) {
+    race.poll = Math.round(clampShare(50 + race.margin / 2 + variation(3)) * 10) / 10;
+  }
   phase = 'nominees';
+  renderPrimaryChart();
+  const slide = get('general-slide');
+  slide.hidden = false;
+  slide.classList.remove('slide-in');
+  void slide.offsetWidth;
+  slide.classList.add('slide-in');
 }
 
 function runGeneral() {
-  swing = variation(10);
-  const nominees = [nominationResults.DEM[0], nominationResults.REP[0]];
+  clearInterval(countTimer);
+  countTick = 0;
+  const swing = variation(10);
   for (const race of races) {
-    const margin = race.margin + swing + variation(12);
-    const share = Math.min(99, Math.max(1, (100 + margin) / 2));
-    race.general = nominees.map((candidate, index) => ({
-      ...candidate, share: index === 0 ? share : 100 - share,
-    })).sort((a, b) => b.share - a.share);
+    const share = clampShare(race.poll + (swing + variation(12)) / 2);
     const districts = districtOffsets[race.name] || [];
-    race.democraticElectors = (margin >= 0 ? race.electors - districts.length : 0) +
-      districts.filter(offset => margin + offset + variation(5) >= 0).length;
+    race.count = {
+      share,
+      poll: race.poll,
+      bias: variation(Math.min(14, share, 100 - share)),
+      wave: waveByState.get(race.name) ?? 0,
+      districts: districts.filter(offset => (share - 50) * 2 + offset + variation(5) >= 0).length,
+    };
   }
-  phase = 'general';
+  phase = 'counting';
+  get('poll-message').textContent = '';
+  countTimer = setInterval(() => advanceCount(countTick + 1), 330);
+}
+
+function advanceCount(tick) {
+  countTick = tick;
+  const restoreFocus = countTick >= countLength && document.activeElement === get('finish');
+  if (countTick >= countLength) {
+    clearInterval(countTimer);
+    phase = 'general';
+  }
+  render();
+  if (restoreFocus) next.focus();
+}
+
+function returns(race) {
+  const count = race.count;
+  const progress = Math.min(1, Math.max(0, (countTick - count.wave * 2) / 16));
+  // Report a curved cumulative count with nonnegative votes in every batch.
+  const demShare = count.share + count.bias * (1 - progress);
+  const countedMargin = Math.abs(2 * demShare - 100) * progress;
+  const called = progress === 1 || countedMargin > (1 - progress) * 100;
+  const winner = called ? (demShare >= 50 ? 'DEM' : 'REP') : null;
+  const districtCount = districtOffsets[race.name]?.length || 0;
+  const statewide = race.electors - districtCount;
+  return {
+    progress, demShare, winner,
+    dem: (winner === 'DEM' ? statewide : 0) + (progress === 1 ? count.districts : 0),
+    rep: (winner === 'REP' ? statewide : 0) + (progress === 1 ? districtCount - count.districts : 0),
+  };
 }
 
 function add(parent, tag, text) {
@@ -99,7 +161,7 @@ function showResults(panel, candidates, party, winnerLabel) {
   const list = add(panel, 'ul', '');
   candidates.forEach((candidate, index) => {
     const result = candidate.share === undefined ? '' :
-      ' · ' + candidate.share.toFixed(1) + '%' + (index === 0 ? ' · ' + winnerLabel : '');
+      ' · ' + candidate.share.toFixed(1) + '%' + (index === 0 && winnerLabel ? ' · ' + winnerLabel : '');
     const row = add(list, 'li', candidate.name + (candidate.party ? ' (' + candidate.party + ')' : '') + result);
     row.className = (party || candidate.party) === 'DEM' ? 'dem' : 'rep';
     if (candidate.share !== undefined) {
@@ -112,71 +174,108 @@ function showResults(panel, candidates, party, winnerLabel) {
   });
 }
 
-function render() {
-  const isGeneral = phase === 'general';
-  const setup = phase === 'primary';
-  get('phase').textContent = setup ? 'Stage 1 of 2' : 'Stage 2 of 2';
-  get('stage').textContent = setup ? 'Primaries' : isGeneral ? 'Election night' : 'Nominees are in';
-  get('status').textContent = setup ? 'Explore seven contenders from Polymarket’s presidential winner market.' :
-    isGeneral ? 'All 538 electoral votes allocated. National margin shift: ' +
-      (swing >= 0 ? 'D +' : 'R +') + Math.abs(swing).toFixed(1) + ' points.' :
-      'The national primary winners advance to the simulated general election.';
-  next.textContent = setup ? 'Run primaries' : isGeneral ? 'Rerun general election' : 'Run general election';
-  reset.disabled = setup;
+function renderPrimaryChart() {
+  const chart = get('primary-chart');
+  chart.replaceChildren();
+  for (const [party, name] of Object.entries(parties)) {
+    const card = add(chart, 'section', '');
+    card.className = 'primary-card ' + party.toLowerCase();
+    if (phase !== 'primary') add(card, 'p', 'Nominee · ' + nominationResults[party][0].name).className = 'eyebrow';
+    add(card, 'h3', name + ' primary');
+    showResults(card, phase === 'primary' ? fields[party] : nominationResults[party], party, 'Nominated');
+  }
+}
 
-  let democraticWins = 0;
+function matchup(demShare) {
+  return [
+    { ...nominationResults.DEM[0], share: demShare },
+    { ...nominationResults.REP[0], share: 100 - demShare },
+  ];
+}
+
+function render() {
+  const setup = phase === 'primary';
+  const counting = phase === 'counting';
+  const complete = phase === 'general';
+  const showingReturns = counting || complete;
+  get('phase').textContent = setup ? 'Stage 1 of 2' : 'Stage 2 of 2';
+  get('stage').textContent = setup ? 'Primaries' : showingReturns ? 'Election night' : 'Presidential matchup';
+  get('status').textContent = setup ? 'Explore eight contenders from Polymarket’s presidential winner market.' :
+    showingReturns ? (complete ? 'Counting complete.' : 'Simulated votes are coming in across the country.') :
+    'The nominees are in. Explore or edit their simulated state polls before election night.';
+  next.textContent = setup ? 'Run primaries' : counting ? 'Counting votes…' :
+    complete ? 'Rerun election night' : 'Start election night';
+  next.disabled = counting;
+  get('finish').hidden = !counting;
+  reset.disabled = setup;
+  get('general-slide').hidden = setup;
+  pollForm.hidden = setup || counting;
+  picker.value = selected.name;
+
+  let democratic = 0;
+  let republican = 0;
+  let calls = 0;
   for (const race of races) {
-    const winner = race.general?.[0].party;
-    if (isGeneral) democraticWins += race.democraticElectors;
+    const result = showingReturns ? returns(race) : null;
+    if (result) {
+      democratic += result.dem;
+      republican += result.rep;
+      if (result.winner) calls++;
+    }
     const path = paths.get(race.name);
     if (!path) continue;
-    path.setAttribute('class', ['scheduled', winner, selected === race && 'selected'].filter(Boolean).join(' '));
+    path.setAttribute('class', ['scheduled', result?.winner, result?.progress > 0 && !result.winner && 'reporting',
+      selected === race && 'selected'].filter(Boolean).join(' '));
     path.setAttribute('aria-pressed', String(selected === race));
-    path.setAttribute('aria-label', race.name + (winner ? ', ' + parties[winner] + ' win' : ''));
-  }
-  for (const key of document.querySelectorAll('.legend > .dem, .legend > .rep')) key.hidden = !isGeneral;
-  const score = get('score');
-  score.hidden = !isGeneral;
-  score.replaceChildren();
-  if (isGeneral) {
-    const republicanWins = 538 - democraticWins;
-    add(score, 'span', nominationResults.DEM[0].name + ' · ' + democraticWins).className = 'dem';
-    add(score, 'span', nominationResults.REP[0].name + ' · ' + republicanWins).className = 'rep';
-    add(score, 'span', democraticWins === 269 ? '269–269 · No electoral majority' :
-      (democraticWins >= 270 ? nominationResults.DEM[0].name : nominationResults.REP[0].name) + ' wins');
+    path.setAttribute('aria-label', race.name +
+      (result?.winner ? ', called for ' + parties[result.winner] : result ? ', ' + Math.floor(result.progress * 100) + '% counted' : ''));
   }
 
-  picker.value = selected.name;
+  for (const key of document.querySelectorAll('.legend > .dem, .legend > .rep')) key.hidden = !showingReturns;
+  const score = get('score');
+  score.hidden = !showingReturns;
+  get('electoral-bar').hidden = !showingReturns;
+  score.replaceChildren();
+  if (showingReturns) {
+    const remaining = 538 - democratic - republican;
+    add(score, 'span', nominationResults.DEM[0].name + ' · ' + democratic).className = 'dem';
+    add(score, 'span', nominationResults.REP[0].name + ' · ' + republican).className = 'rep';
+    add(score, 'span', remaining + ' electoral votes uncalled · ' + calls + '/51 statewide calls');
+    if (democratic >= 270 || republican >= 270) {
+      add(score, 'strong', (democratic >= 270 ? nominationResults.DEM[0] : nominationResults.REP[0]).name + ' wins');
+    } else if (complete) {
+      add(score, 'strong', '269–269 · No electoral majority');
+    }
+    for (const [id, votes] of [['dem-segment', democratic], ['rep-segment', republican], ['uncalled-segment', remaining]]) {
+      get(id).style.width = (100 * votes / 538) + '%';
+    }
+  }
+
   const panel = get('details');
   panel.replaceChildren();
-  add(panel, 'h3', isGeneral ? selected.name : 'National primary field');
-  if (isGeneral) {
-    add(panel, 'h4', 'Statewide results');
-    add(panel, 'p', selected.electors + ' electoral votes · ' +
-      selected.democraticElectors + ' Democratic / ' + (selected.electors - selected.democraticElectors) + ' Republican');
-    showResults(panel, selected.general, null, (selected.name === 'District of Columbia' ? 'District winner' : 'Statewide winner'));
-  }
-  const primaryPanel = isGeneral ? add(panel, 'details', '') : panel;
-  if (isGeneral) add(primaryPanel, 'summary', 'View national primary results');
-  for (const [party, name] of Object.entries(parties)) {
-    add(primaryPanel, 'h4', name + ' primary');
-    showResults(primaryPanel, setup ? fields[party] : nominationResults[party], party, 'Nominated');
-  }
-  if (!isGeneral) {
-    add(panel, 'h4', selected.name + ' · ' + selected.electors + ' electoral votes');
-    if (!setup) {
-      const local = add(panel, 'details', '');
-      add(local, 'summary', 'View state primary results');
-      for (const [party, name] of Object.entries(parties)) {
-        add(local, 'h4', name + ' primary');
-        showResults(local, selected.primaries[party], party, 'Statewide winner');
+  if (setup) return;
+  add(panel, 'h3', selected.name + ' · ' + selected.electors + ' EV');
+  add(panel, 'h4', showingReturns ? 'Poll used for this count' : 'Pre-election poll');
+  showResults(panel, matchup(selected.count && showingReturns ? selected.count.poll : selected.poll));
+  if (showingReturns) {
+    const result = returns(selected);
+    add(panel, 'h4', 'Votes counted · ' + Math.floor(result.progress * 100) + '%');
+    if (result.progress) {
+      const leaders = matchup(result.demShare).sort((a, b) => b.share - a.share);
+      showResults(panel, leaders, null, result.winner ? 'Race called' : '');
+      if (result.winner) {
+        add(panel, 'p', result.dem + ' Democratic / ' + result.rep + ' Republican electoral votes');
       }
+    } else {
+      add(panel, 'p', 'Waiting for returns.');
     }
   }
 }
 
 function selectRace(race) {
   selected = race;
+  pollInput.value = selected.poll ?? '';
+  get('poll-message').textContent = '';
   render();
 }
 
@@ -208,21 +307,47 @@ async function loadMap() {
 for (const race of races) add(picker, 'option', race.name);
 picker.addEventListener('change', () => selectRace(races.find(race => race.name === picker.value)));
 next.addEventListener('click', () => {
-  if (phase === 'primary') runPrimaries();
-  else runGeneral();
-  render();
-});
-reset.addEventListener('click', () => {
-  phase = 'primary';
-  for (const race of races) {
-    delete race.primaries;
-    delete race.democraticElectors;
-    delete race.general;
+  if (phase === 'primary') {
+    runPrimaries();
+    pollInput.value = selected.poll;
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      get('general-slide').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  } else {
+    runGeneral();
+    get('finish').hidden = false;
+    get('finish').focus();
   }
   render();
 });
 
-next.disabled = false;
+pollForm.addEventListener('submit', event => {
+  event.preventDefault();
+  if (phase !== 'nominees' && phase !== 'general') return;
+  selected.poll = pollInput.valueAsNumber;
+  get('poll-message').textContent = phase === 'general' ? 'Saved for the next run.' : 'Poll updated.';
+  render();
+});
+
+get('finish').addEventListener('click', () => {
+  advanceCount(countLength);
+  next.focus();
+});
+
+reset.addEventListener('click', () => {
+  clearInterval(countTimer);
+  phase = 'primary';
+  for (const race of races) {
+    delete race.primaries;
+    delete race.poll;
+    delete race.count;
+  }
+  renderPrimaryChart();
+  render();
+  next.focus();
+});
+
+renderPrimaryChart();
 render();
 loadMap().then(render).catch(() => {
   map.hidden = true;
