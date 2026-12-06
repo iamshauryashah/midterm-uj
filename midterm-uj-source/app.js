@@ -28,6 +28,8 @@ const fields = {
   REP: [
     { name: 'JD Vance' },
     { name: 'Marco Rubio' },
+    { name: 'Ron DeSantis' },
+    { name: 'Tucker Carlson' },
   ],
 };
 const races = Object.entries(states).map(([name, [electors, margin]]) => ({ name, electors, margin }));
@@ -115,7 +117,7 @@ function render() {
   const setup = phase === 'primary';
   get('phase').textContent = setup ? 'Stage 1 of 2' : 'Stage 2 of 2';
   get('stage').textContent = setup ? 'Primaries' : isGeneral ? 'Election night' : 'Nominees are in';
-  get('status').textContent = setup ? 'Explore five contenders from Polymarket’s presidential winner market.' :
+  get('status').textContent = setup ? 'Explore seven contenders from Polymarket’s presidential winner market.' :
     isGeneral ? 'All 538 electoral votes allocated. National margin shift: ' +
       (swing >= 0 ? 'D +' : 'R +') + Math.abs(swing).toFixed(1) + ' points.' :
       'The national primary winners advance to the simulated general election.';
