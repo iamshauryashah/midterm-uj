@@ -1,8 +1,8 @@
 # May the Best Win
 
-A static 2028 US Senate election lab. Run Democratic and Republican primaries for the 34 regular Class III seats, then simulate the general election using those nominees. Rerunning the general keeps the same nominees. Start over to draw new primary results.
+A static 2028 US presidential election lab. Run national party primaries with a sample of candidates with 2028 FEC filings, then simulate the Electoral College with the two nominees. Rerunning the general keeps the same nominees.
 
-Candidates and vote shares are fictional. The model uses illustrative state baselines and simulated national, state, and candidate effects. It omits special elections and state specific election rules. The map geometry is from [US Atlas](https://github.com/topojson/us-atlas).
+The site uses simulated vote shares, state baselines, and simplified primary weighting. It supports split electoral votes in Maine and Nebraska. Candidate source links appear in the interface. Map geometry is from [US Atlas](https://github.com/topojson/us-atlas).
 
 ## Run locally
 

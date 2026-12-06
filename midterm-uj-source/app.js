@@ -1,31 +1,35 @@
 'use strict';
 
-// Fictional Democratic margin baselines in points for the regular Class III slate.
-const baselines = {
-  Alabama: -27, Alaska: -11, Arizona: 0, Arkansas: -24, California: 24,
-  Colorado: 10, Connecticut: 15, Florida: -10, Georgia: 0, Hawaii: 29,
-  Idaho: -30, Illinois: 14, Indiana: -17, Iowa: -11, Kansas: -13,
-  Kentucky: -24, Louisiana: -19, Maryland: 24, Missouri: -16, Nevada: 0,
-  'New Hampshire': 5, 'New York': 16, 'North Carolina': -2, 'North Dakota': -31,
-  Ohio: -9, Oklahoma: -30, Oregon: 12, Pennsylvania: 0, 'South Carolina': -15,
-  'South Dakota': -25, Utah: -21, Vermont: 29, Washington: 16, Wisconsin: 0,
+// Electoral votes use 2020 census allocations. Margins are illustrative scenario inputs.
+const states = {
+  Alabama: [9,-25], Alaska: [3,-12], Arizona: [11,-3], Arkansas: [6,-28],
+  California: [54,21], Colorado: [10,11], Connecticut: [7,14], Delaware: [3,14],
+  'District of Columbia': [3,80], Florida: [30,-10], Georgia: [16,-2], Hawaii: [4,23],
+  Idaho: [4,-31], Illinois: [19,12], Indiana: [11,-19], Iowa: [6,-12],
+  Kansas: [6,-15], Kentucky: [8,-26], Louisiana: [8,-20], Maine: [4,6],
+  Maryland: [10,28], Massachusetts: [11,26], Michigan: [15,-1], Minnesota: [10,4],
+  Mississippi: [6,-20], Missouri: [10,-18], Montana: [4,-19], Nebraska: [5,-20],
+  Nevada: [6,-2], 'New Hampshire': [4,3], 'New Jersey': [14,7], 'New Mexico': [5,6],
+  'New York': [28,13], 'North Carolina': [16,-3], 'North Dakota': [3,-32],
+  Ohio: [17,-10], Oklahoma: [7,-32], Oregon: [8,12], Pennsylvania: [19,-1],
+  'Rhode Island': [4,14], 'South Carolina': [9,-17], 'South Dakota': [3,-28],
+  Tennessee: [11,-25], Texas: [40,-11], Utah: [6,-22], Vermont: [3,31],
+  Virginia: [13,5], Washington: [12,18], 'West Virginia': [4,-40],
+  Wisconsin: [10,0], Wyoming: [3,-42],
 };
+const districtOffsets = { Maine: [9,-9], Nebraska: [9,27,-36] };
 const parties = { DEM: 'Democratic', REP: 'Republican' };
-const firstNames = ['Alex', 'Morgan', 'Jordan', 'Avery', 'Taylor', 'Casey', 'Reese', 'Cameron', 'Drew', 'Quinn', 'Jamie', 'Riley', 'Robin', 'Skyler', 'Rowan', 'Charlie', 'Sam'];
-const lastNames = ['Vale', 'Hale', 'Soto', 'Rivera', 'Singh', 'Chen', 'Novak', 'Moss', 'Bennett', 'Reed', 'Brooks', 'Park', 'Jensen', 'Price', 'Patel', 'Ellis', 'Stone'];
-const races = Object.keys(baselines).map((name, stateIndex) => ({
-  name,
-  fields: Object.fromEntries(Object.keys(parties).map((party, partyIndex) => [
-    party,
-    Array.from({ length: 3 }, (_, index) => {
-      const number = stateIndex * 6 + partyIndex * 3 + index;
-      return {
-        name: firstNames[number % firstNames.length] + ' ' + lastNames[Math.floor(number / firstNames.length)],
-        strength: ((number * 13) % 19 - 9) / 2,
-      };
-    }),
-  ])),
-}));
+const fields = {
+  DEM: [
+    { name: 'Daniel Bernard', filing: 'https://www.fec.gov/data/candidate/P80010259/' },
+    { name: 'Lawrence Isaiah Morris', filing: 'https://docquery.fec.gov/pdf/676/202602099825934676/202602099825934676.pdf' },
+  ],
+  REP: [
+    { name: 'Dan Greaney', filing: 'https://www.fec.gov/data/candidate/P80009384/' },
+    { name: 'Phyllis Jager', filing: 'https://www.fec.gov/data/candidate/P80009285/' },
+  ],
+};
+const races = Object.entries(states).map(([name, [electors, margin]]) => ({ name, electors, margin }));
 
 const get = id => document.getElementById(id);
 const map = get('map');
@@ -41,29 +45,42 @@ function variation(scale) {
   return (Math.random() + Math.random() - 1) * scale;
 }
 
+let nominationResults;
+
 function runPrimaries() {
-  for (const race of races) {
-    race.primaries = Object.fromEntries(Object.entries(race.fields).map(([party, candidates]) => {
-      const votes = candidates.map(candidate => ({ ...candidate, weight: 32 + candidate.strength + variation(16) }));
-      const total = votes.reduce((sum, candidate) => sum + candidate.weight, 0);
-      const results = votes.map(candidate => ({ ...candidate, share: 100 * candidate.weight / total }));
-      return [party, results.sort((a, b) => b.share - a.share)];
-    }));
+  nominationResults = {};
+  for (const [party, candidates] of Object.entries(fields)) {
+    const momentum = candidates.map(() => variation(7));
+    const totals = candidates.map(() => 0);
+    for (const race of races) {
+      const weights = candidates.map((_, index) => 30 + momentum[index] + variation(18));
+      const total = weights.reduce((sum, weight) => sum + weight, 0);
+      race.primaries ||= {};
+      race.primaries[party] = candidates.map((candidate, index) => {
+        const share = 100 * weights[index] / total;
+        totals[index] += race.electors * share / 100;
+        return { ...candidate, share };
+      }).sort((a, b) => b.share - a.share);
+    }
+    nominationResults[party] = candidates.map((candidate, index) => ({
+      ...candidate, party, share: 100 * totals[index] / 538,
+    })).sort((a, b) => b.share - a.share);
   }
   phase = 'nominees';
 }
 
 function runGeneral() {
-  swing = variation(9);
+  swing = variation(10);
+  const nominees = [nominationResults.DEM[0], nominationResults.REP[0]];
   for (const race of races) {
-    const democrat = race.primaries.DEM[0];
-    const republican = race.primaries.REP[0];
-    const margin = baselines[race.name] + swing + variation(12) + democrat.strength - republican.strength;
-    const democraticShare = Math.min(99, Math.max(1, (100 + margin) / 2));
-    race.general = [
-      { ...democrat, party: 'DEM', share: democraticShare },
-      { ...republican, party: 'REP', share: 100 - democraticShare },
-    ].sort((a, b) => b.share - a.share);
+    const margin = race.margin + swing + variation(12);
+    const share = Math.min(99, Math.max(1, (100 + margin) / 2));
+    race.general = nominees.map((candidate, index) => ({
+      ...candidate, share: index === 0 ? share : 100 - share,
+    })).sort((a, b) => b.share - a.share);
+    const districts = districtOffsets[race.name] || [];
+    race.democraticElectors = (margin >= 0 ? race.electors - districts.length : 0) +
+      districts.filter(offset => margin + offset + variation(5) >= 0).length;
   }
   phase = 'general';
 }
@@ -75,12 +92,18 @@ function add(parent, tag, text) {
   return element;
 }
 
-function showResults(panel, candidates, party) {
+function showResults(panel, candidates, party, winnerLabel) {
   const list = add(panel, 'ul', '');
   candidates.forEach((candidate, index) => {
     const result = candidate.share === undefined ? '' :
-      ' · ' + candidate.share.toFixed(1) + '%' + (index === 0 ? (party ? ' · Nominated' : ' · Elected') : '');
+      ' · ' + candidate.share.toFixed(1) + '%' + (index === 0 ? ' · ' + winnerLabel : '');
     const row = add(list, 'li', candidate.name + (candidate.party ? ' (' + candidate.party + ')' : '') + result);
+    if (candidate.filing) {
+      const link = add(row, 'a', 'FEC filing');
+      link.href = candidate.filing;
+      link.className = 'filing';
+      link.setAttribute('aria-label', candidate.name + ' FEC filing');
+    }
     row.className = (party || candidate.party) === 'DEM' ? 'dem' : 'rep';
     if (candidate.share !== undefined) {
       const bar = add(row, 'progress', '');
@@ -97,17 +120,17 @@ function render() {
   const setup = phase === 'primary';
   get('phase').textContent = setup ? 'Stage 1 of 2' : 'Stage 2 of 2';
   get('stage').textContent = setup ? 'Primaries' : isGeneral ? 'Election night' : 'Nominees are in';
-  get('status').textContent = setup ? 'Explore the fictional candidate fields in 34 Senate races.' :
-    isGeneral ? 'All 34 races called. National margin shift: ' +
+  get('status').textContent = setup ? 'Explore a sample of candidates with 2028 presidential filings.' :
+    isGeneral ? 'All 538 electoral votes allocated. National margin shift: ' +
       (swing >= 0 ? 'D +' : 'R +') + Math.abs(swing).toFixed(1) + ' points.' :
-      'The primary winners are on the general election ballot. Select a state to see who advanced.';
+      'The national primary winners advance to the simulated general election.';
   next.textContent = setup ? 'Run primaries' : isGeneral ? 'Rerun general election' : 'Run general election';
   reset.disabled = setup;
 
   let democraticWins = 0;
   for (const race of races) {
     const winner = race.general?.[0].party;
-    if (winner === 'DEM') democraticWins++;
+    if (isGeneral) democraticWins += race.democraticElectors;
     const path = paths.get(race.name);
     if (!path) continue;
     path.setAttribute('class', ['scheduled', winner, selected === race && 'selected'].filter(Boolean).join(' '));
@@ -119,24 +142,39 @@ function render() {
   score.hidden = !isGeneral;
   score.replaceChildren();
   if (isGeneral) {
-    add(score, 'span', democraticWins + ' Democratic').className = 'dem';
-    add(score, 'span', (races.length - democraticWins) + ' Republican').className = 'rep';
-    add(score, 'span', 'Seats elected');
+    const republicanWins = 538 - democraticWins;
+    add(score, 'span', nominationResults.DEM[0].name + ' · ' + democraticWins).className = 'dem';
+    add(score, 'span', nominationResults.REP[0].name + ' · ' + republicanWins).className = 'rep';
+    add(score, 'span', democraticWins === 269 ? '269–269 · No electoral majority' :
+      (democraticWins >= 270 ? nominationResults.DEM[0].name : nominationResults.REP[0].name) + ' wins');
   }
 
   picker.value = selected.name;
   const panel = get('details');
   panel.replaceChildren();
-  add(panel, 'h3', selected.name);
+  add(panel, 'h3', isGeneral ? selected.name : 'National primary field');
   if (isGeneral) {
-    add(panel, 'h4', 'General election results');
-    showResults(panel, selected.general);
+    add(panel, 'h4', 'Statewide results');
+    add(panel, 'p', selected.electors + ' electoral votes · ' +
+      selected.democraticElectors + ' Democratic / ' + (selected.electors - selected.democraticElectors) + ' Republican');
+    showResults(panel, selected.general, null, (selected.name === 'District of Columbia' ? 'District winner' : 'Statewide winner'));
   }
   const primaryPanel = isGeneral ? add(panel, 'details', '') : panel;
-  if (isGeneral) add(primaryPanel, 'summary', 'View primary results');
+  if (isGeneral) add(primaryPanel, 'summary', 'View national primary results');
   for (const [party, name] of Object.entries(parties)) {
     add(primaryPanel, 'h4', name + ' primary');
-    showResults(primaryPanel, setup ? selected.fields[party] : selected.primaries[party], party);
+    showResults(primaryPanel, setup ? fields[party] : nominationResults[party], party, 'Nominated');
+  }
+  if (!isGeneral) {
+    add(panel, 'h4', selected.name + ' · ' + selected.electors + ' electoral votes');
+    if (!setup) {
+      const local = add(panel, 'details', '');
+      add(local, 'summary', 'View state primary results');
+      for (const [party, name] of Object.entries(parties)) {
+        add(local, 'h4', name + ' primary');
+        showResults(local, selected.primaries[party], party, 'Statewide winner');
+      }
+    }
   }
 }
 
@@ -181,6 +219,7 @@ reset.addEventListener('click', () => {
   phase = 'primary';
   for (const race of races) {
     delete race.primaries;
+    delete race.democraticElectors;
     delete race.general;
   }
   render();
