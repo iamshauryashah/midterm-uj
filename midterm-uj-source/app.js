@@ -21,12 +21,13 @@ const districtOffsets = { Maine: [9,-9], Nebraska: [9,27,-36] };
 const parties = { DEM: 'Democratic', REP: 'Republican' };
 const fields = {
   DEM: [
-    { name: 'Daniel Bernard', filing: 'https://www.fec.gov/data/candidate/P80010259/' },
-    { name: 'Lawrence Isaiah Morris', filing: 'https://docquery.fec.gov/pdf/676/202602099825934676/202602099825934676.pdf' },
+    { name: 'Jon Ossoff' },
+    { name: 'Alexandria Ocasio-Cortez' },
+    { name: 'Gavin Newsom' },
   ],
   REP: [
-    { name: 'Dan Greaney', filing: 'https://www.fec.gov/data/candidate/P80009384/' },
-    { name: 'Phyllis Jager', filing: 'https://www.fec.gov/data/candidate/P80009285/' },
+    { name: 'JD Vance' },
+    { name: 'Marco Rubio' },
   ],
 };
 const races = Object.entries(states).map(([name, [electors, margin]]) => ({ name, electors, margin }));
@@ -98,12 +99,6 @@ function showResults(panel, candidates, party, winnerLabel) {
     const result = candidate.share === undefined ? '' :
       ' · ' + candidate.share.toFixed(1) + '%' + (index === 0 ? ' · ' + winnerLabel : '');
     const row = add(list, 'li', candidate.name + (candidate.party ? ' (' + candidate.party + ')' : '') + result);
-    if (candidate.filing) {
-      const link = add(row, 'a', 'FEC filing');
-      link.href = candidate.filing;
-      link.className = 'filing';
-      link.setAttribute('aria-label', candidate.name + ' FEC filing');
-    }
     row.className = (party || candidate.party) === 'DEM' ? 'dem' : 'rep';
     if (candidate.share !== undefined) {
       const bar = add(row, 'progress', '');
@@ -120,7 +115,7 @@ function render() {
   const setup = phase === 'primary';
   get('phase').textContent = setup ? 'Stage 1 of 2' : 'Stage 2 of 2';
   get('stage').textContent = setup ? 'Primaries' : isGeneral ? 'Election night' : 'Nominees are in';
-  get('status').textContent = setup ? 'Explore a sample of candidates with 2028 presidential filings.' :
+  get('status').textContent = setup ? 'Explore five contenders from Polymarket’s presidential winner market.' :
     isGeneral ? 'All 538 electoral votes allocated. National margin shift: ' +
       (swing >= 0 ? 'D +' : 'R +') + Math.abs(swing).toFixed(1) + ' points.' :
       'The national primary winners advance to the simulated general election.';
