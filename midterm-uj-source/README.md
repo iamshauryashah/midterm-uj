@@ -11,3 +11,7 @@ From this directory, run `python3 -m http.server 8000` and open http://localhost
 ## Deploy
 
 Serve this directory (`midterm-uj-source`) as static files. No build step or environment variables are required. The old `/simulator/` URL forwards to the lab.
+
+## Required server-side Page Access
+
+To enforce the central Admin Console's `midterm` page policy, deploy the `midterm-uj-source` directory with its new `_worker.js`, `page-access.js`, and `wrangler.jsonc` (Workers static-assets or Pages advanced Worker). On a Cloudflare Pages deployment, ensure `_worker.js` is included at the output root, and add a service binding named `AUTH_SERVICE` pointing to `user-management` in the Pages project settings. A static-only deployment with no Worker will **not** enforce Page Access. The Worker must process **all** paths, not only `/api/*`; missing permission checks fail closed (503).
